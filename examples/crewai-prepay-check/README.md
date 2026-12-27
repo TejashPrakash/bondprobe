@@ -1,4 +1,4 @@
-# CrewAI pre-pay check example
+# CrewAI pre-pay check example (x402)
 
 A small, runnable example that lets a CrewAI agent check an x402 paid
 endpoint **before** anything pays for it. The agent has one tool — the
@@ -13,7 +13,7 @@ payment header, signs nothing, and reads no key.
 `tool.py` defines `PrepayCheckTool`, a CrewAI custom tool that runs
 
 ```sh
-npx -y @agent402-dev/pay-server check <url> --json
+npx -y @agent402-dev/pay-server@0.15.6 check <url> --json
 ```
 
 and returns the CLI's JSON report to the agent:
@@ -24,10 +24,21 @@ and returns the CLI's JSON report to the agent:
   "Solana mainnet, 0.05 USDC").
 - `signedOrPaid` — always `false` for a check.
 
-Only https URLs are checked. Plain http is accepted on loopback
-(localhost, 127.0.0.1, ::1) so the local test server below can be used —
-the same carve-out the CLI itself makes. Any other http URL is refused
-by the tool before the CLI is even started.
+## Hardening (issue #24 scope)
+
+- **Strict HTTPS-only validation** — rejects non-HTTPS URLs before
+  launching `npx`; `http` is accepted only on loopback hosts
+  (localhost, 127.0.0.1, ::1).
+- **Origin binding** — the tool checks only the origin (scheme, host and
+  port) the operator approved; a seller's 402 answer cannot redirect
+  the check to a different host or port.
+- **Deterministic verdict** — `main.py` translates the tool report into
+  a clear `PAYABLE` / `WILL NOT PAY` verdict with reasons.
+- **Check-only mode** — `python main.py --check-only URL` validates the
+  URL scheme and origin without calling `npx` at all.
+- **Caching** — read-only CLI responses are cached (5-minute TTL);
+  subsequent identical checks return the cached result without a new
+  `npx` call. Fail-closed: malformed reports are refused and cached.
 
 ## Install
 
@@ -62,17 +73,27 @@ python local_broken402.py          # serves http://127.0.0.1:8402/paid
 python main.py http://127.0.0.1:8402/paid
 ```
 
-The check reports `fixes: 1` (the `PAYMENT-REQUIRED` header cannot be
-decoded) and the agent says it will not pay.
+Or verify the scheme without calling `npx` (no LLM key needed):
+
+```sh
+python main.py --check-only https://example.com
+```
+
+## Offline tests
+
+```sh
+python test_tool.py
+```
 
 ## Files
 
-- `tool.py` — the CrewAI custom tool (the check itself).
-- `main.py` — one agent, one task: check a URL from the command line
-  and report price, fixes and verdict.
-- `local_broken402.py` — a ~20-line server answering a broken 402, for
-  the will-not-pay case.
-- `requirements.txt` — pinned versions.
+| File | Purpose |
+|------|---------|
+| `tool.py` | CrewAI custom tool: HTTPS validation, origin binding, npx call, cache, deterministic verdict |
+| `main.py` | One agent, one task: check a URL from the command line, report verdict |
+| `local_broken402.py` | Local server answering a broken 402, for the will-not-pay case |
+| `test_tool.py` | Regression tests: HTTPS enforcement, fixture, cache, verdict |
+| `requirements.txt` | Pinned versions |
 
 ## Versions used to run this example
 
@@ -80,5 +101,4 @@ decoded) and the agent says it will not pay.
 - Node v24.22.1, `@agent402-dev/pay-server` 0.15.6 (exact version in `tool.py`, fetched by `npx`; the CLI gets only the environment npx needs)
 - The tool checks only the origin given on the command line (scheme, host and port)
 - On Windows run it under WSL: the tool starts `npx` without a shell, and Windows only has `npx.cmd`
-- Model: see the pull request description for the model the runs were
-  made with.
+- Model: see the pull request description for the model the runs were made with.

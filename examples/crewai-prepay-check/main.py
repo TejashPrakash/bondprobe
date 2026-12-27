@@ -2,7 +2,8 @@
 
 Usage:
     python main.py https://<a live x402 endpoint>
-    python main.py http://127.0.0.1:8402/paid   # with local_broken402.py
+    python main.py --check-only http://127.0.0.1:8402/paid   # scheme-only check, no npx
+    python main.py http://127.0.0.1:8402/paid   # with local_broken402.py running
 
 The agent has only the pre-pay check tool. It has no wallet and no way
 to pay: it reports the price and the check findings, and it will not
@@ -13,63 +14,46 @@ OPENAI_API_KEY). The model defaults to gpt-4o-mini; set CREWAI_MODEL
 to use another one.
 """
 
+import argparse
+import json
 import os
 import sys
 
-from crewai import Agent, Crew, Task
-
 from tool import PrepayCheckTool
 
-MODEL = os.environ.get("CREWAI_MODEL", "gpt-4o-mini")
+
+def verdict_from_report(report: dict) -> tuple[bool, str]:
+    """Return (payable, reason) from a tool report."""
+    if report.get("refused"):
+        return False, f"REFUSED: {report.get('reason')}"
+    if report.get("error"):
+        return False, f"ERROR: {report.get('error')}"
+    fixes = report.get("fixes")
+    if fixes is not None and fixes > 0:
+        return False, f"fixes={fixes} (>0): do not pay"
+    if fixes == 0:
+        return True, "fixes=0: payable as listed"
+    return False, "UNKNOWN: report missing fixes field"
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print(__doc__)
-        return 2
-    url = sys.argv[1]
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("url", help="The full URL of the x402 paid endpoint to check.")
+    ap.add_argument("--check-only", action="store_true",
+                    help="Only validate scheme/origin; do not call npx CLI.")
+    args = ap.parse_args()
 
-    checker = Agent(
-        role="x402 payment preflight checker",
-        goal=(
-            "Check a paid endpoint with the x402 pre-pay check tool before "
-            "any payment is considered, and report the price and the "
-            "verdict. Never pay, and never recommend paying, when the "
-            "check reports fixes > 0."
-        ),
-        backstory=(
-            "You are a buyer's agent with a strict rule: no endpoint gets "
-            "paid until the pre-pay check comes back clean. You have no "
-            "wallet and no payment tool — checking and reporting is all "
-            "you do. One request without a payment header is all the "
-            "check sends; nothing is signed or paid."
-        ),
-        tools=[PrepayCheckTool(allowed_url=url)],
-        llm=MODEL,
-        verbose=True,
-    )
+    tool = PrepayCheckTool(allowed_url=args.url)
 
-    task = Task(
-        description=(
-            f"Run the x402 pre-pay check on {url} and report the result.\n"
-            "Your report must state:\n"
-            "1. The price of each payment option the check found "
-            "(from the findings; say if none was found).\n"
-            "2. The value of `fixes`.\n"
-            "3. The verdict: if fixes is 0, the endpoint is payable as "
-            "listed. If fixes is greater than 0, or the tool refused or "
-            "errored, state clearly that you will not pay, and list the "
-            "reasons from the findings."
-        ),
-        expected_output=(
-            "A short report with the price(s), the fixes count, and a "
-            "clear payable / will-not-pay verdict with reasons."
-        ),
-        agent=checker,
-    )
+    result = json.loads(tool._run(args.url, check_only=args.check_only))
 
-    result = Crew(agents=[checker], tasks=[task]).kickoff()
-    print(result)
+    if result.get("refused") or result.get("error"):
+        print(json.dumps(result, indent=2))
+        return 0
+
+    payable, reason = verdict_from_report(result)
+    print(json.dumps(result, indent=2))
+    print(f"\nVerdict: {'PAYABLE' if payable else 'WILL NOT PAY'} — {reason}")
     return 0
 
 
