@@ -58,7 +58,7 @@ describe('verify_receipt', () => {
     const t = await make();
     const f = (async (u: string) => (String(u) === 'https://seller.example/' ? Response.json({ x402: { receiptSigner: kp.publicKey.toBase58() } }) : new Response('no', { status: 404 }))) as typeof fetch;
     const seen: string[] = [];
-    const server = createPayServer({ policy: policyFromEnv({}), wallet: null, history: { add() {}, list: () => [], today: () => ({ count: 0, usd: 0, preq: 0n, a402: 0n }), recipientToday: () => ({ count: 0, usd: 0, preq: 0n }) }, fetch: f,
+    const server = createPayServer({ policy: policyFromEnv({}), wallet: null, history: { add() {}, list: () => [], today: () => ({ count: 0, usd: 0, usdAtomic: 0n, preq: 0n, a402: 0n }), recipientToday: () => ({ count: 0, usd: 0, usdAtomic: 0n, preq: 0n }) }, fetch: f,
       readTx: async (s) => { seen.push(s); return chain(50000); } });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 't', version: '1' });

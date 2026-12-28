@@ -554,9 +554,10 @@ export function createAgent(d: AgentDeps) {
         for (const it of j8.state.limitIntentsFor(wallet.address, n.toISOString().slice(0, 10))) {
           if (it.intentId === intentId || seen.has(it.intentId)) continue;
           const usd = it.approval.asset === d.policy.mints.USDC ? Number(it.approval.amount) / 1e6 : 0;
+          const usdAtomic = it.approval.asset === d.policy.mints.USDC && /^\d+$/.test(it.approval.amount) ? BigInt(it.approval.amount) : 0n;
           const preq = it.approval.asset === d.policy.mints.PREQ ? BigInt(it.approval.amount) : 0n;
-          t.count++; t.usd += usd; t.preq += preq;
-          if (it.approval.payTo === r.payTo) { rt.count++; rt.usd += usd; rt.preq += preq; }
+          t.count++; t.usd += usd; t.preq += preq; t.usdAtomic = (t.usdAtomic ?? 0n) + usdAtomic;
+          if (it.approval.payTo === r.payTo) { rt.count++; rt.usd += usd; rt.preq += preq; rt.usdAtomic = (rt.usdAtomic ?? 0n) + usdAtomic; }
         }
       }
       const e = evaluate(d.policy, r, t, rt, null); return e.ok ? [] : e.reasons;
@@ -613,8 +614,8 @@ export function createAgent(d: AgentDeps) {
       }
       if (!(e instanceof EvmAuthorizationMismatch)) throw e;
       // Signed but the signed values differ from what was checked: nothing is sent
-      record({ ...base, ...pay, result: 'refused', reasons: [e.message], signed: true });
-      return { result: 'refused', reasons: [e.message], options, payment: { asset: a.chosen.asset, mint: r.asset, amount: r.amount, payTo: r.payTo, network: r.network } };
+      record({ ...base, ...pay, result: 'refused', reasons: [e.message], signed: true, sent: false });
+      return { result: 'refused', reasons: [e.message], signedButNotSent: true, options, payment: { asset: a.chosen.asset, mint: r.asset, amount: r.amount, payTo: r.payTo, network: r.network } };
     }
     try { protectPaymentHeader(p, header); } catch (e) { endAttempt(); throw e; }
     // S8 ④: recorded (and the checkpoint moved) before the signed payment leaves this wrapper; a refusal here sends nothing
