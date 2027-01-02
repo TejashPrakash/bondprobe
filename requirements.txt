@@ -1,0 +1,4 @@
+# Core check + tests: Python stdlib only.
+# Agno agent mode (main.py without --check-only) additionally needs:
+agno>=1.0
+openai>=1.0
